@@ -99,7 +99,7 @@ export default function AdminPedidos() {
                   {itens.length === 0 && <div style={{ fontSize: 12, color: '#aaa' }}>Carregando itens...</div>}
                   {itens.map((it) => (
                     <div key={it.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#555', padding: '4px 0' }}>
-                      <span>{it.quantidade}x {it.nome_produto}{it.tamanho ? ' (' + it.tamanho + ')' : ''}</span>
+                      <span>{it.quantidade}x {it.nome_produto}{(it.tamanho || it.cor) ? ' (' + [it.tamanho, it.cor].filter(Boolean).join(' · ') + ')' : ''}</span>
                       <span>R$ {brl(it.preco_unit * it.quantidade)}</span>
                     </div>
                   ))}

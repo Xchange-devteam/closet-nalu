@@ -172,6 +172,34 @@ Deno.serve(async (req) => {
     if (authErr || !auth?.user) return json({ error: 'nao_autenticado' }, 401);
     const user = auth.user;
 
+    // Estorno pelo admin (somente administradores)
+    if (body.acao === 'estornar') {
+      const { data: perfilAdm } = await admin.from('profiles').select('role').eq('id', user.id).maybeSingle();
+      if (perfilAdm?.role !== 'admin') return json({ error: 'sem_permissao' }, 403);
+      const { data: ped } = await admin
+        .from('pedidos')
+        .select('id, status, forma_pagamento, asaas_payment_id')
+        .eq('id', String(body.pedido_id ?? ''))
+        .maybeSingle();
+      if (!ped) return json({ error: 'pedido_nao_encontrado' }, 404);
+      if (ped.status !== 'pago') return json({ error: 'pedido_nao_pago' }, 400);
+      if (!ped.asaas_payment_id) return json({ error: 'sem_cobranca' }, 400);
+      if (ped.forma_pagamento === 'BOLETO') return json({ error: 'boleto_manual' }, 400);
+      try {
+        const pag: any = await asaas(`/payments/${ped.asaas_payment_id}`);
+        if (pag?.installment) await asaas(`/installments/${pag.installment}/refund`, 'POST', {});
+        else await asaas(`/payments/${ped.asaas_payment_id}/refund`, 'POST', {});
+      } catch (e) {
+        return json({ error: 'estorno_falhou', detalhe: String((e as Error)?.message ?? e) }, 502);
+      }
+      await admin
+        .from('pedidos')
+        .update({ status: 'estornado', atualizado_em: new Date().toISOString() })
+        .eq('id', ped.id)
+        .eq('status', 'pago');
+      return json({ ok: true });
+    }
+
     // 2. Corpo da requisição (lido no início)
     // Sem forma informada (versão antiga do site) → UNDEFINED: cliente escolhe na página do Asaas
     const forma: string =

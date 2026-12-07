@@ -21,6 +21,28 @@ function formaTexto(p) {
 const FILTROS = ['todos', 'pendente', 'pago', 'cancelado', 'estornado', 'falhou']
 
 export default function AdminPedidos() {
+  const [estornando, setEstornando] = useState(null)
+
+  async function estornar(p) {
+    const valor = Number(p.total).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    const meio = p.forma_pagamento === 'PIX' ? 'Pix' : 'cartão'
+    if (!window.confirm('Estornar R$ ' + valor + ' deste pedido?\n\nO valor volta para o ' + meio + ' da cliente. Essa ação não pode ser desfeita.')) return
+    setEstornando(p.id)
+    const { error } = await supabase.functions.invoke('swift-responder', { body: { acao: 'estornar', pedido_id: p.id } })
+    if (error) {
+      let msg = ''
+      try {
+        const j = await error.context.json()
+        msg = j.error === 'boleto_manual' ? 'Pedidos pagos por boleto precisam ser estornados pelo painel do Asaas.' : (j.detalhe || j.error || '')
+      } catch (e) { /* ignora */ }
+      alert('Não foi possível estornar. ' + (msg || error.message))
+      setEstornando(null)
+      return
+    }
+    alert('Estorno solicitado com sucesso! O valor volta para a cliente pela operadora (pode levar alguns dias para aparecer).')
+    window.location.reload()
+  }
+
   const navigate = useNavigate()
   const [pedidos, setPedidos] = useState([])
   const [itensPorPedido, setItensPorPedido] = useState({})
@@ -116,6 +138,11 @@ export default function AdminPedidos() {
                       </div>
                     )}
                     {p.asaas_invoice_url && <div style={{ marginTop: 6 }}><a href={p.asaas_invoice_url} target="_blank" rel="noreferrer" style={{ color: '#AA1B2F' }}>Ver cobrança Asaas</a></div>}
+                    {p.status === 'pago' && p.forma_pagamento !== 'BOLETO' && (
+                      <div style={{ marginTop: 12 }}>
+                        <button onClick={(e) => { e.stopPropagation(); estornar(p) }} disabled={estornando === p.id} style={{ height: 34, padding: '0 14px', border: '1px solid #AA1B2F', borderRadius: 8, background: '#fff', color: '#AA1B2F', fontSize: 13, cursor: estornando === p.id ? 'default' : 'pointer', opacity: estornando === p.id ? 0.6 : 1 }}>{estornando === p.id ? 'Estornando...' : 'Estornar pagamento'}</button>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

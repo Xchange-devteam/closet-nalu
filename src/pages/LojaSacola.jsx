@@ -104,6 +104,20 @@ export default function LojaSacola() {
   }
   const [enviando, setEnviando] = useState(false)
   const [erro, setErro] = useState('')
+  const [telefone, setTelefone] = useState('')
+  const [emailConta, setEmailConta] = useState('')
+
+  // Preenche e-mail da conta e celular do perfil (se ja tiver)
+  useEffect(() => {
+    (async () => {
+      const { data } = await supabase.auth.getSession()
+      const user = data?.session?.user
+      if (!user) return
+      setEmailConta(user.email || '')
+      const { data: perfil } = await supabase.from('profiles').select('telefone').eq('id', user.id).maybeSingle()
+      if (perfil?.telefone) setTelefone((atual) => atual || mascaraFone(String(perfil.telefone)))
+    })()
+  }, [])
 
   const mascaraCpf = (v) => String(v).replace(/\D/g, '').slice(0, 11)
     .replace(/(\d{3})(\d)/, '$1.$2')
@@ -112,6 +126,7 @@ export default function LojaSacola() {
 
   const MENSAGENS = {
     cpf_obrigatorio: 'Informe seu CPF para gerar o pagamento.',
+    telefone_obrigatorio: 'Informe seu celular com DDD (WhatsApp) para contato sobre o pedido.',
     cpf_invalido: 'CPF inválido. Confira os números.',
     produto_indisponivel: 'Um dos produtos da sacola não está mais disponível.',
     tamanho_invalido: 'Um dos tamanhos escolhidos não está mais disponível.',
@@ -157,6 +172,11 @@ export default function LojaSacola() {
       setErro('Informe os 11 dígitos do CPF.')
       return
     }
+    const foneDigitos = soNum(telefone)
+    if (foneDigitos.length < 10 || foneDigitos.length > 11) {
+      setErro('Informe seu celular com DDD (WhatsApp) para contato sobre o pedido.')
+      return
+    }
 
     if (entregaSel === '') {
       setErro('Escolha a entrega: digite seu CEP ou selecione retirar na loja.')
@@ -174,6 +194,8 @@ export default function LojaSacola() {
 
     setEnviando(true)
     try {
+      // Guarda o celular no perfil para a proxima compra (nao bloqueia o pedido)
+      supabase.from('profiles').update({ telefone: foneDigitos }).eq('id', sessao.user.id).then(() => {})
       if (pedirNome) {
         const { error: erroNome } = await supabase.from('profiles').update({ nome: nomeLimpo }).eq('id', sessao.user.id)
         if (erroNome) {
@@ -186,6 +208,7 @@ export default function LojaSacola() {
         body: {
           itens: itens.map((i) => ({ produto_id: i.id, quantidade: i.quantidade, tamanho: i.tamanho, cor: i.cor || null })),
           cpf: pedirCpf ? cpfDigitos : undefined,
+          telefone: foneDigitos,
           forma,
           parcelas: forma === 'CARTAO' ? parcelas : undefined,
           entrega: entregaSel === 'RETIRADA'
@@ -358,6 +381,11 @@ export default function LojaSacola() {
                 <input value={cpf} onChange={(e) => setCpf(mascaraCpf(e.target.value))} inputMode="numeric" placeholder="000.000.000-00" style={{ width: '100%', height: 44, padding: '0 12px', border: '0.5px solid #ccc', borderRadius: 8, fontSize: 16, boxSizing: 'border-box' }} />
               </div>
             )}
+            <div style={{ marginBottom: 12 }}>
+              <label style={{ display: 'block', fontSize: 12, color: '#666', marginBottom: 4 }}>Celular / WhatsApp (para contato sobre o pedido)</label>
+              <input value={telefone} onChange={(e) => setTelefone(mascaraFone(e.target.value))} inputMode="tel" autoComplete="tel" placeholder="(22) 99999-9999" style={{ width: '100%', height: 44, padding: '0 12px', border: '0.5px solid #ccc', borderRadius: 8, fontSize: 16, boxSizing: 'border-box' }} />
+              {emailConta && <div style={{ fontSize: 12, color: '#888', marginTop: 6 }}>Confirmação e avisos serão enviados para: <span style={{ color: '#333' }}>{emailConta}</span></div>}
+            </div>
             {erro && <div style={{ color: '#c0392b', fontSize: 13, marginBottom: 10 }}>{erro}</div>}
             <button onClick={finalizar} disabled={enviando} style={{ width: '100%', height: 48, background: '#AA1B2F', color: '#fff', border: 'none', borderRadius: 8, fontSize: 15, letterSpacing: 1, cursor: enviando ? 'default' : 'pointer', opacity: enviando ? 0.7 : 1 }}>{enviando ? (forma === 'CARTAO' ? 'Processando pagamento...' : 'Gerando pagamento...') : (forma === 'CARTAO' ? 'Pagar R$ ' + brl(totalFinal) : 'Finalizar pedido')}</button>
           </div>

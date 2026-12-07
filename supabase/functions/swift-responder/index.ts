@@ -243,6 +243,7 @@ Deno.serve(async (req) => {
       perfil?.nome || user.user_metadata?.full_name || user.user_metadata?.name || user.email;
     const email = perfil?.email || user.email;
     const telefone = soDigitos(body.telefone) || soDigitos(perfil?.telefone);
+    if (!telefone || telefone.length < 10) return json({ error: 'telefone_obrigatorio' }, 400);
 
     // 4. Preços reais do banco (nunca confia no front)
     const ids = [...new Set(itens.map((i) => i.produto_id))];

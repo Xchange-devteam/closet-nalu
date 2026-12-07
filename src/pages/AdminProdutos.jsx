@@ -35,6 +35,7 @@ export default function AdminProdutos() {
   const [cores, setCores] = useState([])
   const [novaCor, setNovaCor] = useState('')
   const [estoque, setEstoque] = useState({})
+  const [estoqueOriginal, setEstoqueOriginal] = useState({})
   const [descricao, setDescricao] = useState('')
   const [fotos, setFotos] = useState([])
 
@@ -110,6 +111,29 @@ export default function AdminProdutos() {
     setEstoque({ ...estoque, [t + '|' + c]: v.replace(/\D/g, '') })
   }
 
+  // Busca o estoque atual no banco ao abrir a peca
+  async function carregarVariantes(id) {
+    const { data } = await supabase.from('produto_variantes').select('tamanho, cor, estoque').eq('produto_id', id)
+    const coresP = []
+    const est = {}
+    for (const v of data || []) {
+      if (!coresP.includes(v.cor)) coresP.push(v.cor)
+      est[v.tamanho + '|' + v.cor] = String(v.estoque)
+    }
+    setCores(coresP); setEstoque(est); setEstoqueOriginal(est)
+  }
+
+  // Venda no balcao: desconta 1 direto no banco
+  async function venderNaLoja(t, c) {
+    if (!editandoId) return
+    if (!window.confirm('Vendi na loja: ' + nome + ' ' + t + ' ' + c + '?\nO estoque desta combinação diminui 1.')) return
+    const { data, error } = await supabase.rpc('vender_na_loja', { p_produto: editandoId, p_tamanho: t, p_cor: c })
+    if (error) { alert('Erro ao dar baixa: ' + error.message); return }
+    const k = t + '|' + c
+    setEstoque((e) => ({ ...e, [k]: String(data) }))
+    setEstoqueOriginal((o) => ({ ...o, [k]: String(data) }))
+  }
+
   async function salvar() {
     if (!nome || !precoBase || !subId) {
       alert('Preencha nome, categoria e preço base.')
@@ -167,6 +191,12 @@ export default function AdminProdutos() {
     }
 
     // Variantes: estoque por tamanho x cor (refeitas a cada salvamento)
+    // Le o estoque atual do banco (pode ter havido venda desde que a peca foi aberta)
+    const atuais = new Map()
+    if (editandoId) {
+      const { data: vAtuais } = await supabase.from('produto_variantes').select('tamanho, cor, estoque').eq('produto_id', prodId)
+      for (const v of vAtuais || []) atuais.set(v.tamanho + '|' + v.cor, Number(v.estoque))
+    }
     const { error: delVarErr } = await supabase.from('produto_variantes').delete().eq('produto_id', prodId)
     if (delVarErr) { alert('Erro ao salvar estoque: ' + delVarErr.message); setSalvando(false); return }
     const tams = arrTamanhos()
@@ -174,14 +204,20 @@ export default function AdminProdutos() {
       const variantes = []
       for (const c of cores) {
         for (const t of tams) {
-          variantes.push({ produto_id: prodId, tamanho: t, cor: c, estoque: Math.max(0, parseInt(estoque[t + '|' + c]) || 0) })
+          const k = t + '|' + c
+          const digitado = Math.max(0, parseInt(estoque[k]) || 0)
+          let final = digitado
+          if (editandoId && atuais.has(k) && estoqueOriginal[k] !== undefined) {
+            final = Math.max(0, atuais.get(k) + (digitado - (parseInt(estoqueOriginal[k]) || 0)))
+          }
+          variantes.push({ produto_id: prodId, tamanho: t, cor: c, estoque: final })
         }
       }
       const { error: varErr } = await supabase.from('produto_variantes').insert(variantes)
       if (varErr) { alert('Erro ao salvar estoque: ' + varErr.message); setSalvando(false); return }
     }
 
-    setNome(''); setSubId(''); setPrecoBase(''); setDesconto('0'); setParcelas('1'); setTamanhos('P, M, G'); setDescricao(''); setCores([]); setEstoque({}); setNovaCor('')
+    setNome(''); setSubId(''); setPrecoBase(''); setDesconto('0'); setParcelas('1'); setTamanhos('P, M, G'); setDescricao(''); setCores([]); setEstoque({}); setEstoqueOriginal({}); setNovaCor('')
     setFotos([])
     setEditandoId(null)
     setSalvando(false)
@@ -203,7 +239,8 @@ export default function AdminProdutos() {
       if (!coresP.includes(v.cor)) coresP.push(v.cor)
       est[v.tamanho + '|' + v.cor] = String(v.estoque)
     }
-    setCores(coresP); setEstoque(est); setNovaCor('')
+    setCores(coresP); setEstoque(est); setEstoqueOriginal(est); setNovaCor('')
+    carregarVariantes(p.id)
     setDescricao(p.descricao || '')
     setFotos([])
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -211,7 +248,7 @@ export default function AdminProdutos() {
 
   function cancelarEdicao() {
     setEditandoId(null)
-    setNome(''); setSubId(''); setPrecoBase(''); setDesconto('0'); setParcelas('1'); setTamanhos('P, M, G'); setDescricao(''); setCores([]); setEstoque({}); setNovaCor('')
+    setNome(''); setSubId(''); setPrecoBase(''); setDesconto('0'); setParcelas('1'); setTamanhos('P, M, G'); setDescricao(''); setCores([]); setEstoque({}); setEstoqueOriginal({}); setNovaCor('')
     setFotos([])
   }
 
@@ -319,6 +356,7 @@ export default function AdminProdutos() {
           {cores.length > 0 && arrTamanhos().length > 0 && (
             <div style={{ marginBottom: 12 }}>
               <label style={{ fontSize: 11, color: '#888' }}>Estoque por tamanho e cor</label>
+              {editandoId && <div style={{ fontSize: 11, color: '#AA1B2F', marginTop: 2 }}>Vendeu no balcão? Toque em −1 na combinação vendida.</div>}
               {cores.map((c) => (
                 <div key={c} style={{ marginTop: 8 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#333', marginBottom: 4 }}><span style={{ width: 12, height: 12, borderRadius: '50%', border: '1px solid rgba(0,0,0,0.2)', background: corFundo(c) }} />{c}</div>
@@ -327,6 +365,9 @@ export default function AdminProdutos() {
                       <label key={t} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, color: '#888' }}>
                         {t}
                         <input inputMode="numeric" value={estoque[t + '|' + c] ?? ''} onChange={(e) => mudarEstoque(t, c, e.target.value)} placeholder="0" style={{ width: 44, height: 30, border: '0.5px solid #ddd', borderRadius: 6, textAlign: 'center', fontSize: 13 }} />
+                        {editandoId && estoqueOriginal[t + '|' + c] !== undefined && Number(estoque[t + '|' + c]) > 0 && (
+                          <button type="button" onClick={() => venderNaLoja(t, c)} title="Vendi na loja" style={{ height: 30, padding: '0 7px', border: '0.5px solid #AA1B2F', borderRadius: 6, background: '#fff', color: '#AA1B2F', fontSize: 12, cursor: 'pointer' }}>−1</button>
+                        )}
                       </label>
                     ))}
                   </div>

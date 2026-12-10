@@ -86,12 +86,16 @@ export default function AdminProdutos() {
     return tamanhos.split(',').map(t => t.trim()).filter(Boolean)
   }
 
+  // Ordem em que os tamanhos aparecem no admin e na loja
+  const ORDEM_TAMANHOS = ['PP', 'P', 'P/M', 'M', 'G', 'G/GG', 'GG', 'U', '36', '38', '40', '42', '44']
+  const posTamanho = (t) => { const i = ORDEM_TAMANHOS.indexOf(t); return i === -1 ? 999 : i }
+
   function toggleTamanho(t) {
     const arr = arrTamanhos()
     if (arr.includes(t)) {
       setTamanhos(arr.filter(x => x !== t).join(', '))
     } else {
-      setTamanhos([...arr, t].join(', '))
+      setTamanhos([...arr, t].sort((a, b) => posTamanho(a) - posTamanho(b)).join(', '))
     }
   }
 
@@ -328,7 +332,7 @@ export default function AdminProdutos() {
           <div style={{ marginBottom: 12 }}>
             <label style={{ fontSize: 11, color: '#888' }}>Tamanhos (toque para selecionar)</label>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
-              {['PP','P','M','G','GG','U','36','38','40','42','44'].map((t) => {
+              {ORDEM_TAMANHOS.map((t) => {
                 const ativo = arrTamanhos().includes(t)
                 return (
                   <button key={t} type="button" onClick={() => toggleTamanho(t)} style={{ fontSize: 12, minWidth: 38, padding: '6px 10px', border: '0.5px solid ' + (ativo ? '#AA1B2F' : '#ccc'), borderRadius: 8, background: ativo ? '#AA1B2F' : '#fff', color: ativo ? '#fff' : '#666', cursor: 'pointer', fontWeight: ativo ? 600 : 400 }}>{t}</button>
